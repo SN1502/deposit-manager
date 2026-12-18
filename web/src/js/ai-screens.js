@@ -581,6 +581,16 @@
     var known = {};
     E.CATALOG.forEach(function (c) { known[c.file] = true; if (c.vision) known[c.vision.file] = true; });
     var own = (st.models || []).filter(function (m) { return !known[m.name]; });
+    // a tuned copy of a catalog model (name says 0.8B or 2B) can use that model's photo reader when it is installed
+    function ownVision(name) {
+      var tag = /(^|[^0-9.])0\.8b/i.test(name) ? '0.8B' : /(^|[^0-9.])2b/i.test(name) ? '2B' : '';
+      if (!tag) return '';
+      for (var i = 0; i < E.CATALOG.length; i++) {
+        var c = E.CATALOG[i];
+        if (c.vision && c.file.indexOf('Qwen3.5-' + tag) === 0 && E.hasFile(c.vision.file, st)) return c.vision.file;
+      }
+      return '';
+    }
     var ownCard = h('div', { class: 'card' }, h('h2', null, 'Your own model file'),
       h('p', { class: 'small muted', style: 'margin-top:0' }, 'Already have a GGUF model on the phone (from a computer or another app)? Copy it in. Small chat models of 0.5–2 billion parameters work best.'));
     own.forEach(function (m) {
@@ -588,7 +598,7 @@
       ownCard.appendChild(h('div', { class: 'ai-model' + (inUse ? ' on' : '') },
         h('div', { class: 'strong small ellipsis' }, m.name), h('div', { class: 'small muted' }, mb(m.size)),
         h('div', { class: 'btn-row mt-12' },
-          inUse ? null : h('button', { class: 'btn small primary', onclick: function () { useModel(m.name, ''); } }, 'Use'),
+          inUse ? null : h('button', { class: 'btn small primary', onclick: function () { useModel(m.name, ownVision(m.name)); } }, 'Use'),
           h('button', { class: 'btn small danger', onclick: function () {
             UI.confirm('Delete ' + m.name + '?', 'This removes the file from the app.', 'Delete', true).then(function (ok) {
               if (!ok) return;
@@ -600,7 +610,7 @@
     if (job && job.kind === 'import') ownCard.appendChild(progressBar(job));
     else ownCard.appendChild(h('button', { class: 'btn outline block', disabled: !!job, onclick: function () {
       E.importModel().then(function (r) {
-        if (r && r.ok) { UI.toast('Copied ' + r.name); if (!p.model) useModel(r.name, ''); }
+        if (r && r.ok) { UI.toast('Copied ' + r.name); if (!p.model) useModel(r.name, ownVision(r.name)); }
         else if (r && !r.cancelled) UI.alertBox('Could not use that file', r.error || 'Please choose a .gguf model file.');
         app.render();
       });
