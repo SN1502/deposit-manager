@@ -212,6 +212,81 @@ final class AppBridge {
         return t == null ? "" : t;
     }
 
+    /* ------------------------------------------------------------ on-device AI */
+
+    private AiService ai() {
+        return AiService.get(activity);
+    }
+
+    @JavascriptInterface
+    public String aiStatus() {
+        return ai().status().toString();
+    }
+
+    @JavascriptInterface
+    public String aiPartial(String name) {
+        return Json.of("bytes", ai().partial(name == null ? "" : name)).toString();
+    }
+
+    @JavascriptInterface
+    public void aiDownload(String cb, String url, String name) {
+        activity.keepScreenOn(true);
+        ai().download(url == null ? "" : url, name == null ? "" : name, r -> {
+            activity.keepScreenOn(false);
+            activity.callback(cb, r);
+        });
+    }
+
+    @JavascriptInterface
+    public void aiImportModel(String cb) {
+        activity.runOnUiThread(() -> activity.startPickModel(cb));
+    }
+
+    @JavascriptInterface
+    public void aiCancelFile() {
+        ai().cancelFile();
+    }
+
+    @JavascriptInterface
+    public void aiDeleteModel(String cb, String name) {
+        ai().deleteModel(name == null ? "" : name, r -> activity.callback(cb, r));
+    }
+
+    @JavascriptInterface
+    public void aiLoad(String cb, String name, String vision) {
+        ai().load(name == null ? "" : name, vision == null ? "" : vision, r -> activity.callback(cb, r));
+    }
+
+    @JavascriptInterface
+    public void aiUnload() {
+        ai().unload();
+    }
+
+    @JavascriptInterface
+    public void aiChat(String cb, String requestId, String requestJson) {
+        ai().chat(requestJson == null ? "{}" : requestJson, requestId == null ? "" : requestId, r -> activity.callback(cb, r));
+    }
+
+    @JavascriptInterface
+    public void aiWarm(String requestJson) {
+        if (requestJson != null) ai().warm(requestJson);
+    }
+
+    @JavascriptInterface
+    public void aiCancel() {
+        ai().cancel();
+    }
+
+    @JavascriptInterface
+    public void aiPhoto(String cb, boolean camera) {
+        activity.runOnUiThread(() -> activity.startPhoto(cb, camera));
+    }
+
+    @JavascriptInterface
+    public void aiForgetPhoto() {
+        ai().forgetImage();
+    }
+
     /* ------------------------------------------------------------ helpers */
 
     private static byte[] decode(String b64) {

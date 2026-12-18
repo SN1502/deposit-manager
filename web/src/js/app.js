@@ -14,7 +14,9 @@
     notify: U.clone(M.DEFAULT_PREFS.notify),
     excel: { lastSavedAt: 0, lastHash: '', exportedRev: 0, lastImport: null },
     webNotified: '',
-    notifyAsked: false
+    notifyAsked: false,
+    // on-device AI: chosen model file, its photo-reader add-on, and whether the model words the answers
+    ai: { model: '', vision: '', writeAnswers: true, suggested: false }
   };
 
   var App = {
@@ -651,6 +653,8 @@
     if (back) els.bar.appendChild(h('button', { class: 'icon-btn', 'aria-label': 'Back', onclick: function () { if (!nav.back()) nav.tab('home'); } }, UI.icon('back')));
     els.bar.appendChild(h('h1', null, view.title || 'Deposit Manager'));
     U.append(els.bar, view.actions || null);
+    // the AI assistant is one tap away from every main tab
+    if (DM.aiUI && nav.stack.length === 1 && TABS.indexOf(route.name) >= 0 && hasData()) els.bar.appendChild(DM.aiUI.appBarButton());
     if (view.showStatus !== false) {
       els.pill = h('button', { class: 'save-pill', onclick: function () { nav.tab('settings'); } });
       els.bar.appendChild(els.pill);

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Deposit Manager. Deliberately no INTERNET permission: the app cannot send data anywhere. -->
+<!-- Deposit Manager. The app screen cannot reach the internet (every request it makes is refused).
+     INTERNET is used for one thing only: downloading an on-device AI model file from huggingface.co
+     when the user asks for it (ModelStore). Deposits, questions and photos never leave the phone. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -47,6 +51,13 @@
         <provider
             android:name=".ShareProvider"
             android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!-- one temporary file the camera app writes a receipt photo into -->
+        <provider
+            android:name=".CaptureProvider"
+            android:authorities="${applicationId}.capture"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>

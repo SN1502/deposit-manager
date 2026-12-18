@@ -35,9 +35,9 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Hosts the Deposit Manager web app (assets/index.html) in a WebView and connects it to the
- * phone: files via the system file picker, notifications, fingerprint unlock and sharing.
- * The app has no INTERNET permission — the page is loaded from the APK and every other
- * request is refused.
+ * phone: files via the system file picker, notifications, fingerprint unlock, sharing, and the
+ * on-device AI (see AiService). The page is loaded from the APK and every network request it makes
+ * is refused; the only internet use in the app is downloading an AI model file when asked.
  */
 public class MainActivity extends Activity {
     static final String TAG = "DepositManager";
@@ -47,6 +47,9 @@ public class MainActivity extends Activity {
     static final int REQ_CREATE = 102;
     static final int REQ_COPY = 103;
     static final int REQ_NOTIFY = 104;
+    static final int REQ_MODEL = 105;
+    static final int REQ_PHOTO = 106;
+    static final int REQ_CAMERA = 107;
 
     WebView web;
     private View statusSpacer;
@@ -61,6 +64,8 @@ public class MainActivity extends Activity {
     String pendingCopyCb;
     byte[] pendingCopyBytes;
     String pendingNotifyCb;
+    String pendingModelCb;
+    String pendingPhotoCb;
 
     /** Deposit to open after a notification tap; the page asks for it via consumeLaunchTarget(). */
     volatile String launchTarget = "";
@@ -90,6 +95,7 @@ public class MainActivity extends Activity {
         setContentView(root);
 
         configureWebView();
+        AiService.get(this).setSink(this::sendAiEvent);
         handleIntent(getIntent());
         loadApp();
 
@@ -265,6 +271,21 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> web.evaluateJavascript(js, null));
     }
 
+    /** Progress and streamed AI text for the page (window.DMNativeEvent('ai', json)). */
+    void sendAiEvent(JSONObject event) {
+        if (!pageLoaded) return;
+        final String js = "window.DMNativeEvent && window.DMNativeEvent('ai'," + JSONObject.quote(event.toString()) + ")";
+        runOnUiThread(() -> web.evaluateJavascript(js, null));
+    }
+
+    /** Keeps the screen on while a model downloads, so the phone does not sleep in the middle. */
+    void keepScreenOn(boolean on) {
+        runOnUiThread(() -> {
+            if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
+    }
+
     private void handleBack() {
         if (!pageLoaded) {
             moveTaskToBack(true);
@@ -313,6 +334,12 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33 && backCallback != null) {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((OnBackInvokedCallback) backCallback);
         }
+        AiService ai = AiService.get(this);
+        ai.setSink(null);
+        if (!isChangingConfigurations()) {
+            ai.cancel();
+            ai.unload();
+        }
         web.removeJavascriptInterface("AndroidBridge");
         web.destroy();
         super.onDestroy();
@@ -345,6 +372,39 @@ public class MainActivity extends Activity {
             pendingCopyBytes = bytes;
             launch(i, REQ_COPY, cb);
         }
+    }
+
+    /** Lets the user pick a .gguf model file already on the phone. */
+    void startPickModel(String cb) {
+        pendingModelCb = cb;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        launch(i, REQ_MODEL, cb);
+    }
+
+    /** A photo of a deposit receipt: from the camera, or from the gallery. */
+    @SuppressWarnings("deprecation")
+    void startPhoto(String cb, boolean camera) {
+        pendingPhotoCb = cb;
+        if (camera) {
+            Uri out = CaptureProvider.prepare(this);
+            Intent i = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+            i.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, out);
+            i.setClipData(android.content.ClipData.newRawUri("", out));
+            i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                startActivityForResult(i, REQ_CAMERA);
+                return;
+            } catch (ActivityNotFoundException | SecurityException e) {
+                Log.w(TAG, "No camera app; using the gallery", e);
+            }
+        }
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("image/*");
+        launch(i, REQ_PHOTO, cb);
     }
 
     @SuppressWarnings("deprecation")
@@ -385,6 +445,26 @@ public class MainActivity extends Activity {
                 pendingCopyBytes = null;
                 if (uri == null) { callback(cb, Json.cancelled()); return; }
                 new Thread(() -> callback(cb, Storage.writeCopy(this, uri, bytes))).start();
+                break;
+            }
+            case REQ_MODEL: {
+                String cb = pendingModelCb;
+                pendingModelCb = null;
+                if (uri == null) { callback(cb, Json.cancelled()); return; }
+                AiService.get(this).importModel(uri, r -> callback(cb, r));
+                break;
+            }
+            case REQ_PHOTO:
+            case REQ_CAMERA: {
+                String cb = pendingPhotoCb;
+                pendingPhotoCb = null;
+                Uri photo = requestCode == REQ_CAMERA ? (resultCode == RESULT_OK ? CaptureProvider.uri(this) : null) : uri;
+                if (photo == null) { callback(cb, Json.cancelled()); return; }
+                new Thread(() -> {
+                    JSONObject r = AiService.get(this).takeImage(photo);
+                    if (requestCode == REQ_CAMERA) CaptureProvider.clear(this);
+                    callback(cb, r);
+                }).start();
                 break;
             }
             default:

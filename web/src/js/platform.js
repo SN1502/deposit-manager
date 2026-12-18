@@ -394,7 +394,7 @@
   };
 
   DM.platform = {
-    kind: kind, info: info, on: on, emit: emit,
+    kind: kind, info: info, on: on, emit: emit, nativeAsync: nativeAsync,
     load: load, save: save, remove: remove,
     excel: excel, saveCopy: saveCopy, download: download, canShare: canShare, share: share,
     notify: notify, device: device, XLSX_MIME: XLSX_MIME

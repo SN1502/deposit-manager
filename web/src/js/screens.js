@@ -242,11 +242,12 @@
 
   /* ================================================================ sheets: members */
 
-  function memberSheet(id, onSaved) {
+  function memberSheet(id, onSaved, prefill) {
     var existing = id ? M.member(D(), id) : null;
+    prefill = prefill || {};
     return UI.sheet(function (close) {
-      var name = UI.input({ type: 'text', value: existing ? existing.name : '', autocapitalize: 'words', autofocus: true, placeholder: 'Full name' });
-      var village = UI.input({ type: 'text', value: existing ? existing.village : '', autocapitalize: 'words', list: 'dl-villages', placeholder: 'Village or town' });
+      var name = UI.input({ type: 'text', value: existing ? existing.name : (prefill.name || ''), autocapitalize: 'words', autofocus: true, placeholder: 'Full name' });
+      var village = UI.input({ type: 'text', value: existing ? existing.village : (prefill.village || ''), autocapitalize: 'words', list: 'dl-villages', placeholder: 'Village or town' });
       var phone = UI.input({ type: 'tel', value: existing ? existing.phone : '', inputmode: 'tel', placeholder: 'Mobile number' });
       var dl = h('datalist', { id: 'dl-villages' }, M.villages(D()).map(function (v) { return h('option', { value: v }); }));
       var root = h('div', null,
@@ -406,6 +407,9 @@
           });
         } }, 'Allow notifications')));
     }
+
+    // AI: ask box and insights the dashboard does not already show
+    if (DM.aiUI) body.push(DM.aiUI.homeCard());
 
     // needs attention
     var att = [];
@@ -743,6 +747,11 @@
       };
       if (f.memberId) { var mm = M.member(data, f.memberId); f.village = mm ? mm.village : ''; }
     }
+    // filled in by the AI (Add with AI → Review and save)
+    var aiDraft = isNew && !renewFrom && route.query.ai && DM.aiUI ? DM.aiUI.draft(route.query.ai) : null;
+    if (aiDraft) {
+      for (var ak in aiDraft.form) if (aiDraft.form[ak] !== '' && aiDraft.form[ak] !== undefined) f[ak] = aiDraft.form[ak];
+    }
     var pastAs = 'received';
     var root = h('div');
     var val = function (v) { return v === '' || v === undefined || v === null ? '' : String(v); };
@@ -911,6 +920,7 @@
       '.' + (renewFrom.interestType === 'Cumulative' ? ' The interest is added to the Deposit Value because it is cumulative.' : '')) : null;
 
     U.append(root, [
+      aiDraft ? DM.aiUI.draftBanner(aiDraft, function () { app.render(); }) : null,
       renewNote,
       h('datalist', { id: 'dl-banks' }, M.banks(data).map(function (v) { return h('option', { value: v }); })),
       h('datalist', { id: 'dl-v2' }, M.villages(data).map(function (v) { return h('option', { value: v }); })),
@@ -935,6 +945,12 @@
       h('div', { class: 'card' }, UI.field('Remarks', notes, { name: 'notes', optional: true }))
     ]);
     refresh();
+    if (aiDraft) {
+      aiDraft.missing.forEach(function (k) {
+        if (k === 'memberId' && f.memberId) return;
+        UI.setFieldError(root, k, k === 'memberId' && aiDraft.newMember ? 'Add ' + aiDraft.newMember + ' to the family (button above), or pick the depositer' : 'Not found in the text — please fill this in');
+      });
+    }
 
     function save() {
       var cur = readForm();
@@ -1267,6 +1283,8 @@
     if (prefs.excel.lastImport) ex.appendChild(h('div', { class: 'small muted mt-12' }, 'Last import: ' + (prefs.excel.lastImport.name || 'file') + ', ' + app.timeText(prefs.excel.lastImport.at)));
     body.push(ex);
 
+    if (DM.aiUI) body.push(DM.aiUI.settingsCard());
+
     // Reminders
     var n = prefs.notify, rem = h('div', { class: 'card' }, h('h2', null, 'Reminders'));
     rem.appendChild(UI.switchRow('Payment & maturity reminders',
@@ -1388,4 +1406,12 @@
 
   DM.screens.receiveSheet = receiveSheet;
   DM.screens.memberSheet = memberSheet;
+  DM.screens.depositItem = depositItem;
+  DM.screens.paymentItem = paymentItem;
+  /** Opens Search with filters already chosen (used by the AI answers' "See all"). */
+  DM.screens.openSearch = function (f) {
+    searchState = freshSearch();
+    for (var k in f) if (k in searchState && f[k] !== undefined && f[k] !== null) searchState[k] = f[k];
+    A().nav.go('search');
+  };
 })(window.DM = window.DM || {});

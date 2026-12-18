@@ -10,8 +10,14 @@ Amount of Intersest · Deposited Village · Remarks`
 The app adds `FamilyMembers` (phone numbers), `Payments` (interest received / pending / overdue)
 and `Notifications` sheets beside it.
 
-The app has **no internet permission** — it cannot send your data anywhere. Account numbers are
-shown only as `XXXX1234`, and an optional PIN / fingerprint lock protects the app.
+It also has an **on-device AI assistant**: ask about your deposits in English, Tamil or Tanglish, add a
+deposit by typing (or speaking) a sentence, read a deposit receipt from a photo, and get insights.
+The AI model runs entirely on the phone — no account, no API key, nothing sent anywhere.
+
+The app screen cannot reach the internet: every request it makes is refused. The app's only use of
+the internet is downloading an AI model file from huggingface.co, once, when you ask for it. Your
+deposits, questions and photos never leave the phone. Account numbers are shown only as `XXXX1234`,
+and an optional PIN / fingerprint lock protects the app.
 
 ---
 
@@ -94,6 +100,33 @@ on the day (one reminder when both fall on the same day); monthly renewal dates 
 (all adjustable, default at 9:00 AM). They arrive even when the app is closed and come
 back after the phone restarts.
 
+## AI assistant (on-device)
+
+Open it from the ✦ button on any main screen, the **Ask about your deposits…** box on Home, or
+**Settings → AI assistant**.
+
+| Feature | What it does |
+|---|---|
+| Ask AI | "Which deposits mature in March?", "Amma total evlo?", "அடுத்த மாதம் எவ்வளவு வட்டி வரும்?", "highest interest rate", "and Canara Bank?" (follow-ups). The matching deposits are listed under each answer. |
+| Add with AI | Type or speak "Amma 1.5 lakh Indian Bank 7.25% 2 years from 10 June 2026 cumulative". The app fills the Add deposit form for you to check; nothing is saved until you tap Save. A new name can be added to the family from the form. |
+| Scan receipt | Take or choose a photo of an FD receipt; the model reads it on the phone and fills the form (needs the photo reader add-on). |
+| Insights | Matured money waiting, overdue interest, more than ₹5 lakh in one bank for one person (DICGC cover), months where a lot matures, low-rate deposits maturing soon, average rate by bank — plus an AI-written briefing. |
+
+**Setting it up:** Settings → AI assistant → Set up → **Download** a model (once, over Wi-Fi if you can;
+a dropped download resumes). Recommended: **Qwen3.5 0.8B** (about 533 MB, phones with 3 GB RAM or more,
+can read photos with its 205 MB add-on). Also offered: Gemma 3 1B (806 MB, good with Tamil) and
+Qwen3.5 2B (1.28 GB, phones with 6 GB RAM or more). You can also copy in any GGUF chat model file
+already on the phone. Downloads come only from huggingface.co and are checked against the SHA-256
+the site publishes.
+
+**How answers stay correct:** numbers always come from the app's own calculations, never from the
+model. The model only (1) turns a question or description into a fixed JSON shape — a grammar forces
+the shape and the family's own names — and (2) words a sentence around facts the app has worked out.
+If that sentence mentions any number that is not in those facts, the app shows its own answer
+instead. Without a model, the built-in rules still answer the common questions in English and Tamil.
+
+The AI needs a 64-bit ARM phone (practically every Android phone from the last several years).
+
 ## Project layout
 
 ```
@@ -106,13 +139,23 @@ app/src/main/java/.../
   ReminderReceiver.java          alarm → post due reminders
   BootReceiver.java              re-arm the alarm after restart / time change / update
   ShareProvider.java             lets the share sheet send the Excel file
+  AiService.java                 runs the AI model (load, answer, read a photo), downloads model files
+  ModelStore.java                model files: download from huggingface.co (resume, SHA-256), copy in, delete
+  LlmNative.java                 Java side of the native AI engine
+  CaptureProvider.java           one temporary file the camera writes a receipt photo into
+app/src/main/cpp/
+  CMakeLists.txt                 builds llama.cpp (pinned release b13465) + its image reader (mtmd)
+  dm_llm.cpp                     JNI wrapper: chat templates, grammar-forced JSON, prompt cache, streaming, photos
 deposit-manager-release.jks      signing key (keep it; needed for every future update)
 keystore.properties              signing key settings
 .github/workflows/build-apk.yml  cloud build
 ```
 
-Requirements: Android 7.0 (API 24) or newer. Built with Android Gradle Plugin 8.9, Gradle 8.11,
-Java 17, compile/target SDK 35. No third-party libraries.
+Requirements: Android 7.0 (API 24) or newer, 64-bit ARM (arm64-v8a). Built with Android Gradle
+Plugin 8.9, Gradle 8.11, Java 17, compile/target SDK 35, NDK 27.2.12479018 and CMake 3.31.6 (the cloud
+build installs both). The only third-party code is llama.cpp (MIT licence), downloaded at build time.
+The first build compiles the AI engine and takes 15–30 minutes; later builds reuse it from the cache.
+Only the main branch publishes a release; builds of other branches keep the APK with the Actions run.
 
 ## Changing the app screen (web source)
 
@@ -125,10 +168,17 @@ web/src/js/data.js       deposits (16 columns), interest income, reminders, impo
 web/src/js/platform.js   Android bridge / browser file access
 web/src/js/app.js        state, autosave to Excel, navigation, PIN lock
 web/src/js/screens.js    all screens
+web/src/js/ai.js         AI rules: questions → queries → answers, deposits from text, insights, grammars
+web/src/js/ai-engine.js  model catalog, download/load, talking to the native engine
+web/src/js/ai-assistant.js  rules + model together, with the number checks
+web/src/js/ai-screens.js Ask AI, Add with AI, Insights, AI settings
 web/src/css/app.css      styles (light + dark)
 ```
 
 After editing, run `node web/tools/build.js` — it writes `web/dist/DepositManager.html` and
 copies it to `app/src/main/assets/index.html`. Commit and push; GitHub builds a new APK.
 Tests (need Playwright + Chromium): `node web/tests/engine.test.js`, `web/tests/e2e-android.js`,
-`web/tests/e2e-browser.js`. `web/tests/fixtures/family-16-columns.xlsx` is the family's sample sheet.
+`web/tests/e2e-browser.js`, `web/tests/ai.test.js` (AI rules, answers, receipts, insights) and
+`web/tests/e2e-ai.js` (AI screens, with a stand-in engine). `web/tests/fixtures/family-16-columns.xlsx`
+is the family's sample sheet. `tools/native-test/run.sh` builds the native AI engine for a computer
+and tests it (grammar, prompt cache, streaming, cancel, limits) with a tiny generated model.

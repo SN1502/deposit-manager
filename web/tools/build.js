@@ -5,7 +5,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const SRC = path.join(ROOT, 'src');
-const ORDER = ['vendor-jszip.min.js', 'core.js', 'xlsx.js', 'data.js', 'platform.js', 'ui-kit.js', 'app.js', 'screens.js', 'main.js'];
+const ORDER = ['vendor-jszip.min.js', 'core.js', 'xlsx.js', 'data.js', 'ai.js', 'platform.js', 'ui-kit.js', 'ai-engine.js', 'ai-assistant.js', 'app.js', 'screens.js', 'ai-screens.js', 'main.js'];
 
 let html = fs.readFileSync(path.join(SRC, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(SRC, 'css', 'app.css'), 'utf8');

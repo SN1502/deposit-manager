@@ -18,7 +18,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The first build also compiles the on-device AI engine (llama.cpp), which takes a while.
+    timeout-minutes: 75
     steps:
       - name: Get the files
         uses: actions/checkout@v4
@@ -45,6 +46,23 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Install the Android NDK and CMake for the AI engine
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager)"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "ndk;27.2.12479018" "cmake;3.31.6" > /dev/null
+
+      - name: Reuse the compiled AI engine from earlier builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ${{ env.PROJECT_DIR }}/app/.cxx
+          key: apk-${{ runner.os }}-${{ hashFiles('**/src/main/cpp/**', '**/*.gradle', '**/gradle-wrapper.properties') }}
+          restore-keys: apk-${{ runner.os }}-
+
       - name: Build the APK
         working-directory: ${{ env.PROJECT_DIR }}
         env:
@@ -60,7 +78,9 @@ jobs:
           name: DepositManager-APK
           path: DepositManager.apk
 
+      # Only the main branch publishes a release; other branches keep the APK with the run (above).
       - name: Publish the APK as a release
+        if: github.ref_name == github.event.repository.default_branch
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
